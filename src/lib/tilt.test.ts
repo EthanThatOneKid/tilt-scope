@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isNaturallyPortrait, normalizeDegrees, poseOf, tiltFromAngles, tiltFromGravity } from './tilt'
+import { isNaturallyPortrait, leanWord, normalizeDegrees, poseOf, tiltFromAngles, tiltFromGravity } from './tilt'
 
 const G = 9.81
 
@@ -41,8 +41,19 @@ describe('tiltFromGravity', () => {
         const tilt = tiltFromGravity(
           -G * Math.cos(b) * Math.sin(g), G * Math.sin(b), G * Math.cos(b) * Math.cos(g))!
         expect(apart(tilt.roll, tiltFromAngles(beta, gamma).roll)).toBeLessThan(0.001)
-        expect(tilt.beta).toBeCloseTo(beta)
-        expect(tilt.gamma).toBeCloseTo(gamma)
+        expect(tilt.lean).toBeCloseTo(tiltFromAngles(beta, gamma).lean)
+      }
+    }
+  })
+
+  test('turn and lean change independently', () => {
+    for (const turn of [0, 40, 200, 310]) {
+      for (const lean of [-60, 0, 15, 60]) {
+        const [t, l] = [turn * Math.PI / 180, lean * Math.PI / 180]
+        const tilt = tiltFromGravity(
+          -G * Math.cos(l) * Math.sin(t), G * Math.cos(l) * Math.cos(t), G * Math.sin(l))!
+        expect(apart(tilt.roll, turn)).toBeLessThan(0.001)
+        expect(tilt.lean).toBeCloseTo(lean)
       }
     }
   })
@@ -61,6 +72,10 @@ test('poseOf names the hold for phones and laptops', () => {
   expect(poseOf(tiltFromGravity(0, 0, G)!, true)).toEqual({ shape: 'flat', turn: 'screen up' })
   expect(poseOf(tiltFromGravity(0, 0, -G)!, true)).toEqual({ shape: 'flat', turn: 'screen down' })
   expect(poseOf({ ...upright, roll: 350 }, true).turn).toBe('upright')
+})
+
+test('leanWord', () => {
+  expect([20, -20, 0.3].map(leanWord)).toEqual(['leaning back', 'leaning forward', 'vertical'])
 })
 
 test('normalizeDegrees wraps both ways', () => {

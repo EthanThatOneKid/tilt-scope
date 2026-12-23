@@ -40,6 +40,7 @@ export class Sensors {
   source = $state<Source>()
   tilt = $state.raw<Tilt>()
   rolls = $state.raw<readonly number[]>([])
+  leans = $state.raw<readonly number[]>([])
 
   #latest: Tilt | undefined
   #accelerometer: AccelerometerLike | undefined
@@ -148,5 +149,6 @@ export class Sensors {
     // Centre upright on zero so the trace doesn't jump between 0 and 360.
     const signed = this.tilt.roll > 180 ? this.tilt.roll - 360 : this.tilt.roll
     this.rolls = [...this.rolls, Math.round(signed)].slice(-HISTORY)
+    this.leans = [...this.leans, Math.round(this.tilt.lean)].slice(-HISTORY)
   }
 }

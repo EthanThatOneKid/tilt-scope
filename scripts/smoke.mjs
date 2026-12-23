@@ -51,9 +51,10 @@ async function send(page, type, reading) {
   await page.waitForTimeout(100)
 }
 
-async function expectPose(page, shape, angle, turn) {
-  await page.waitForFunction((want) => ['shape', 'angle', 'detail']
-    .map((name) => document.querySelector('.' + name)?.textContent).join('|') === want, [shape, angle, turn].join('|'))
+// Checks both angles from one reading.
+async function expectPose(page, shape, turn, lean) {
+  await page.waitForFunction((want) => ['.shape', '#turn', '#lean']
+    .map((name) => document.querySelector(name)?.textContent).join('|') === want, [shape, turn, lean].join('|'))
 }
 
 async function assertFits(page) {
@@ -66,11 +67,11 @@ try {
   for (let step = 0; step <= 20; step++) {
     await send(phone, 'orientation', { alpha: 0, beta: 90 - step * 4.5, gamma: -step * 4.5 })
   }
-  await expectPose(phone, 'landscape', '270°', 'turned counterclockwise')
+  await expectPose(phone, 'landscape', '270°', '0°')
   await assertFits(phone)
   await phone.screenshot({ path: 'screenshots/phone-portrait.png', fullPage: true })
   await phone.setViewportSize({ width: 844, height: 390 })
-  await expectPose(phone, 'landscape', '270°', 'turned counterclockwise')
+  await expectPose(phone, 'landscape', '270°', '0°')
   await assertFits(phone)
   await phone.screenshot({ path: 'screenshots/phone-landscape.png', fullPage: true })
 
@@ -81,12 +82,13 @@ try {
   await laptop.getByText('Move the device a little').waitFor()
   await laptop.screenshot({ path: 'screenshots/laptop-waiting.png' })
   await send(laptop, 'accelerometer', { x: 0.5, y: 9.5, z: 2.4 })
-  await expectPose(laptop, 'landscape', '357°', 'upright')
+  await expectPose(laptop, 'landscape', '357°', '14°')
   await send(laptop, 'accelerometer', { x: -9.5, y: 0, z: 2.4 })
-  await expectPose(laptop, 'portrait', '90°', 'turned clockwise')
+  await expectPose(laptop, 'portrait', '90°', '14°')
   await send(laptop, 'accelerometer', { x: 0, y: 0, z: 9.8 })
-  await laptop.getByText('screen up').waitFor()
-  await send(laptop, 'accelerometer', { x: -6.8, y: 6.8, z: 1 })
+  await expectPose(laptop, 'flat', '--', '90°')
+  await send(laptop, 'accelerometer', { x: -4, y: 7, z: 5.6 })
+  await expectPose(laptop, 'landscape', '30°', '35°')
   await laptop.screenshot({ path: 'screenshots/laptop-live.png' })
 
   await assertFits(await open(320, 640))
@@ -98,7 +100,7 @@ try {
   const ios = await open(390, 844, true, 'needs-tap')
   await ios.getByRole('button', { name: 'START SENSOR' }).click()
   await send(ios, 'orientation', { alpha: 0, beta: 90, gamma: 0 })
-  await expectPose(ios, 'portrait', '0°', 'upright')
+  await expectPose(ios, 'portrait', '0°', '0°')
 
   assert.deepEqual(errors, [])
   console.log('smoke test passed')
