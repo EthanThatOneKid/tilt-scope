@@ -2,7 +2,8 @@
 
 Try it: <https://ethanthatonekid.github.io/tilt-scope/>
 
-Shows how a device is being held, in real time. Built with [TOTEMui](https://totem.iltim.as/), Svelte 5 and
+Shows how a device is being held, in real time, as two angles at once: its turn
+(like a steering wheel) and its lean (tipped back or forward). Built with [TOTEMui](https://totem.iltim.as/), Svelte 5 and
 Vite. Owner: @EthanThatOneKid.
 
 ```sh
