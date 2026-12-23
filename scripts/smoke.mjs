@@ -13,10 +13,17 @@ await mkdir('screenshots', { recursive: true })
 const browser = await chromium.launch()
 const errors = []
 
-// Stands in for the browser's Accelerometer: '' has none, 'silent' connects and then waits.
+// Stands in for the browser's Accelerometer: 'silent' connects and then waits, anything else has none.
 function fakeAccelerometer(kind) {
   delete window.Accelerometer
-  if (!kind) return
+  if (kind === 'needs-tap') {
+    let calls = 0
+    DeviceOrientationEvent.requestPermission = async () => {
+      if (++calls === 1) throw new DOMException('Needs a tap', 'NotAllowedError')
+      return 'granted'
+    }
+  }
+  if (kind !== 'silent') return
   window.Accelerometer = class extends EventTarget {
     start() {
       window.fakeSensor = this
@@ -87,8 +94,20 @@ try {
   const desktop = await open(1280, 720, false)
   await desktop.getByText('No motion sensor answered').waitFor()
 
+  // iOS turns down a request made without a tap.
+  const ios = await open(390, 844, true, 'needs-tap')
+  await ios.getByRole('button', { name: 'START SENSOR' }).click()
+  await send(ios, 'orientation', { alpha: 0, beta: 90, gamma: 0 })
+  await expectPose(ios, 'portrait', '0°', 'upright')
+
   assert.deepEqual(errors, [])
   console.log('smoke test passed')
+} catch (error) {
+  for (const page of browser.contexts().flatMap((context) => context.pages())) {
+    console.error('page said:', await page.locator('main').innerText())
+  }
+  console.error('page errors:', errors)
+  throw error
 } finally {
   await browser.close()
   server.close()

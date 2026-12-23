@@ -52,8 +52,8 @@ export class Sensors {
     orientation?.addEventListener('change', update)
     addEventListener('resize', update)
     const clock = setInterval(() => this.#sample(), 1000 / FPS)
-    // iOS and claude.ai must be asked from a tap. Everywhere else, just begin.
-    if (!askPermission() && !host.claude) void this.start()
+    // claude.ai must be asked from a tap. iOS refuses without one, which shows the button.
+    if (!host.claude) void this.start('idle')
     return () => {
       orientation?.removeEventListener('change', update)
       removeEventListener('resize', update)
@@ -64,8 +64,8 @@ export class Sensors {
     }
   }
 
-  /** start connects to the sensor. Call it from a tap where permission is needed. */
-  async start(): Promise<void> {
+  /** start connects to the sensor, and goes to the state "refused" if the browser says no. */
+  async start(refused: SensorState = 'denied'): Promise<void> {
     if (this.sensor !== 'idle' && this.sensor !== 'denied' && this.sensor !== 'unavailable') return
     this.sensor = 'starting'
     const ask = askPermission()
@@ -73,7 +73,7 @@ export class Sensors {
       // iOS needs this call made before anything else uses up the tap.
       if (await ask?.() === 'denied') throw new Error('denied')
     } catch {
-      this.sensor = 'denied'
+      this.sensor = refused
       return
     }
     try {
@@ -83,8 +83,8 @@ export class Sensors {
     }
     addEventListener('deviceorientation', this.#onOrientation)
     // deviceorientation needs a gyroscope on most systems. Many laptops only have an accelerometer.
-    // iOS always has both, and reports gravity with the opposite sign.
-    if (!ask) this.#startAccelerometer()
+    // Skip Safari: it always has both, and reports gravity with the opposite sign.
+    if (host.Accelerometer || !ask) this.#startAccelerometer()
     clearTimeout(this.#silence)
     this.#silence = window.setTimeout(() => {
       if (this.sensor === 'starting') this.sensor = 'unavailable'

@@ -13,7 +13,7 @@
   const pose = $derived(tilt && poseOf(tilt, portrait))
 
   const messages: Record<SensorState, string> = {
-    idle: 'This browser asks before sharing motion.',
+    idle: 'Tap to let this page read the motion sensor.',
     starting: 'Connecting to the motion sensor.',
     waiting: 'Sensor connected. Move the device a little to get the first reading.',
     live: '',
@@ -39,7 +39,7 @@
       {:else}
         <p class="shape">{canStart ? 'No reading' : 'Waiting'}</p>
         <p class="note" role="status">{messages[sensors.sensor]}</p>
-        {#if canStart}<Button action="START SENSOR" onclick={() => sensors.start()} />{/if}
+        {#if canStart}<Button action="START SENSOR" onclick={() => void sensors.start()} />{/if}
       {/if}
     </div>
   </section>
