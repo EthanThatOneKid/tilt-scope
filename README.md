@@ -2,8 +2,7 @@
 
 Try it: <https://ethanthatonekid.github.io/tilt-scope/>
 
-Shows a device's screen orientation and tilt in real time, and logs each time
-the screen flips. Built with [TOTEMui](https://totem.iltim.as/), Svelte 5 and
+Shows how a device is being held, in real time. Built with [TOTEMui](https://totem.iltim.as/), Svelte 5 and
 Vite. Owner: @EthanThatOneKid.
 
 ```sh
@@ -15,8 +14,11 @@ npm ci && npm run check && npm test && npm run build
 
 ## How it reads the device
 
-- **Screen flips**: `screen.orientation` and its `change` event. No permission
-  needed.
-- **Tilt**: the `deviceorientation` event. It needs HTTPS (or `localhost`), a
-  motion sensor, and on iOS a tap to allow it. Opening the dev server from a
-  phone over plain `http://` shows flips but no tilt.
+- **`deviceorientation`** gives tilt angles. Most systems need a gyroscope for it.
+- **`Accelerometer`**, or `devicemotion` where that is missing, covers devices with
+  only an accelerometer, such as many 2-in-1 laptops. Gravity shows which way is up.
+  Windows may send nothing until the device moves.
+- **`screen.orientation`** tells whether the device is naturally portrait or landscape.
+
+Sensors need HTTPS (or `localhost`), and on iOS a tap to allow them. Opening the dev
+server from a phone over plain `http://` gives no readings.

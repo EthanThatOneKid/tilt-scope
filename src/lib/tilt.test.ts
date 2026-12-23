@@ -1,34 +1,66 @@
 import { describe, expect, test } from 'vitest'
-import { expectedScreenAngle, heldAngle, isNaturallyPortrait, normalizeDegrees, tiltFrom } from './tilt'
+import { isNaturallyPortrait, normalizeDegrees, poseOf, tiltFromAngles, tiltFromGravity } from './tilt'
 
-describe('tiltFrom', () => {
+const G = 9.81
+
+function apart(a: number, b: number) {
+  return Math.abs(((a - b + 540) % 360) - 180)
+}
+
+describe('tiltFromAngles', () => {
   test.each([
     ['upright', 90, 0, 0],
     ['turned clockwise', 0, 90, 90],
     ['turned counterclockwise', 0, -90, 270],
     ['upside down', -90, 0, 180],
   ])('%s', (_name, beta, gamma, roll) => {
-    const tilt = tiltFrom(beta, gamma)
-    expect(Math.abs(((tilt.roll - roll + 540) % 360) - 180)).toBeLessThan(0.001)
+    const tilt = tiltFromAngles(beta, gamma)
+    expect(apart(tilt.roll, roll)).toBeLessThan(0.001)
     expect(tilt.flat).toBe(false)
   })
 
-  test('lying face up or face down is flat', () => {
-    expect(tiltFrom(0, 0).flat).toBe(true)
-    expect(tiltFrom(180, 0).flat).toBe(true)
-  })
-
   test('the two ways a browser can report one pose agree', () => {
-    // Beta b with gamma g is the same up direction as 180-b with g-180.
-    expect(tiltFrom(30, 80).roll).toBeCloseTo(tiltFrom(150, -100).roll)
+    expect(tiltFromAngles(30, 80).roll).toBeCloseTo(tiltFromAngles(150, -100).roll)
   })
 })
 
-test('the screen angle runs opposite to the device roll', () => {
-  expect([0, 90, 180, 270].map(expectedScreenAngle)).toEqual([0, 270, 180, 90])
-  expect(expectedScreenAngle(50)).toBe(270)
-  expect(expectedScreenAngle(350)).toBe(0)
-  expect(heldAngle(90)).toBe(270)
+describe('tiltFromGravity', () => {
+  test.each([
+    ['upright', 0, G, 0],
+    ['left edge up is clockwise', -G, 0, 90],
+    ['right edge up is counterclockwise', G, 0, 270],
+    ['upside down', 0, -G, 180],
+  ])('%s', (_name, x, y, roll) => {
+    expect(apart(tiltFromGravity(x, y, 0)!.roll, roll)).toBeLessThan(0.001)
+  })
+
+  test('agrees with the angles for the same pose', () => {
+    for (let beta = -175; beta < 180; beta += 25) {
+      for (let gamma = -85; gamma < 90; gamma += 17) {
+        const [b, g] = [beta * Math.PI / 180, gamma * Math.PI / 180]
+        const tilt = tiltFromGravity(
+          -G * Math.cos(b) * Math.sin(g), G * Math.sin(b), G * Math.cos(b) * Math.cos(g))!
+        expect(apart(tilt.roll, tiltFromAngles(beta, gamma).roll)).toBeLessThan(0.001)
+        expect(tilt.beta).toBeCloseTo(beta)
+        expect(tilt.gamma).toBeCloseTo(gamma)
+      }
+    }
+  })
+
+  test('has no answer in free fall', () => {
+    expect(tiltFromGravity(0, 0, 0.1)).toBeUndefined()
+  })
+})
+
+test('poseOf names the hold for phones and laptops', () => {
+  const upright = tiltFromGravity(0, G, 0)!
+  const onSide = tiltFromGravity(-G, 0, 0)!
+  expect(poseOf(upright, true)).toEqual({ shape: 'portrait', turn: 'upright' })
+  expect(poseOf(upright, false)).toEqual({ shape: 'landscape', turn: 'upright' })
+  expect(poseOf(onSide, false)).toEqual({ shape: 'portrait', turn: 'turned clockwise' })
+  expect(poseOf(tiltFromGravity(0, 0, G)!, true)).toEqual({ shape: 'flat', turn: 'screen up' })
+  expect(poseOf(tiltFromGravity(0, 0, -G)!, true)).toEqual({ shape: 'flat', turn: 'screen down' })
+  expect(poseOf({ ...upright, roll: 350 }, true).turn).toBe('upright')
 })
 
 test('normalizeDegrees wraps both ways', () => {

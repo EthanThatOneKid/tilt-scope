@@ -1,4 +1,4 @@
-// Turns an emulated phone sideways and checks that the built page follows.
+// Feeds the built page made-up sensor readings and checks that it follows.
 // Needs `npm run build` first, and Playwright (CI installs it).
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -13,26 +13,40 @@ await mkdir('screenshots', { recursive: true })
 const browser = await chromium.launch()
 const errors = []
 
-async function open(width, height, isMobile = true) {
+// Stands in for the browser's Accelerometer: '' has none, 'silent' connects and then waits.
+function fakeAccelerometer(kind) {
+  delete window.Accelerometer
+  if (!kind) return
+  window.Accelerometer = class extends EventTarget {
+    start() {
+      window.fakeSensor = this
+      setTimeout(() => this.dispatchEvent(new Event('activate')))
+    }
+    stop() {}
+  }
+}
+
+async function open(width, height, isMobile = true, accelerometer = '') {
   const page = await browser.newPage({ viewport: { width, height }, isMobile, hasTouch: isMobile })
   page.setDefaultTimeout(10_000)
   page.on('pageerror', (error) => errors.push(String(error)))
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  await page.addInitScript(fakeAccelerometer, accelerometer)
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   return page
 }
 
-// On a mobile page, Playwright turns the screen when the viewport's shape flips.
-async function turnScreen(page, width, height, angle) {
-  await page.setViewportSize({ width, height })
-  await page.waitForFunction((want) => document.querySelector('.angle')?.textContent === want, `${angle}°`)
+async function send(page, type, reading) {
+  await page.evaluate(([type, reading]) => {
+    if (type === 'orientation') dispatchEvent(new DeviceOrientationEvent('deviceorientation', reading))
+    else Object.assign(window.fakeSensor, reading).dispatchEvent(new Event('reading'))
+  }, [type, reading])
+  await page.waitForTimeout(100)
 }
 
-async function tilt(page, beta, gamma) {
-  await page.evaluate((reading) => {
-    dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 120, ...reading }))
-  }, { beta, gamma })
-  await page.waitForTimeout(100)
+async function expectPose(page, shape, angle, turn) {
+  await page.waitForFunction((want) => ['shape', 'angle', 'detail']
+    .map((name) => document.querySelector('.' + name)?.textContent).join('|') === want, [shape, angle, turn].join('|'))
 }
 
 async function assertFits(page) {
@@ -42,29 +56,36 @@ async function assertFits(page) {
 
 try {
   const phone = await open(390, 844)
-  await phone.screenshot({ path: 'screenshots/portrait-idle.png' })
-
-  await phone.getByRole('button', { name: 'START SENSOR' }).click()
-  for (let step = 0; step <= 20; step++) await tilt(phone, 90 - step * 4.5, -step * 4.5)
-  await phone.getByText('SCREEN NOT FOLLOWING').waitFor()
+  for (let step = 0; step <= 20; step++) {
+    await send(phone, 'orientation', { alpha: 0, beta: 90 - step * 4.5, gamma: -step * 4.5 })
+  }
+  await expectPose(phone, 'landscape', '270°', 'turned counterclockwise')
   await assertFits(phone)
-  await phone.screenshot({ path: 'screenshots/portrait-turned.png', fullPage: true })
-
-  await turnScreen(phone, 844, 390, 90)
-  await tilt(phone, 0, -90)
-  await phone.getByText('SCREEN FOLLOWS').waitFor()
-  assert.equal(await phone.locator('.shape').textContent(), 'landscape')
-  assert.match(await phone.locator('ol').innerText(), /landscape-primary\s+90°/)
+  await phone.screenshot({ path: 'screenshots/phone-portrait.png', fullPage: true })
+  await phone.setViewportSize({ width: 844, height: 390 })
+  await expectPose(phone, 'landscape', '270°', 'turned counterclockwise')
   await assertFits(phone)
-  await phone.screenshot({ path: 'screenshots/landscape.png', fullPage: true })
+  await phone.screenshot({ path: 'screenshots/phone-landscape.png', fullPage: true })
 
-  const small = await open(320, 640)
-  await assertFits(small)
+  // A laptop with an accelerometer and no gyroscope: silent until it moves.
+  const laptop = await open(1280, 720, false, 'silent')
+  await laptop.getByText('Move the device a little').waitFor()
+  await laptop.waitForTimeout(3500)
+  await laptop.getByText('Move the device a little').waitFor()
+  await laptop.screenshot({ path: 'screenshots/laptop-waiting.png' })
+  await send(laptop, 'accelerometer', { x: 0.5, y: 9.5, z: 2.4 })
+  await expectPose(laptop, 'landscape', '357°', 'upright')
+  await send(laptop, 'accelerometer', { x: -9.5, y: 0, z: 2.4 })
+  await expectPose(laptop, 'portrait', '90°', 'turned clockwise')
+  await send(laptop, 'accelerometer', { x: 0, y: 0, z: 9.8 })
+  await laptop.getByText('screen up').waitFor()
+  await send(laptop, 'accelerometer', { x: -6.8, y: 6.8, z: 1 })
+  await laptop.screenshot({ path: 'screenshots/laptop-live.png' })
 
-  const desktop = await open(1280, 800, false)
-  await desktop.getByRole('button', { name: 'START SENSOR' }).click()
-  await desktop.getByText('No motion readings here').waitFor()
-  await desktop.screenshot({ path: 'screenshots/desktop-no-sensor.png' })
+  await assertFits(await open(320, 640))
+
+  const desktop = await open(1280, 720, false)
+  await desktop.getByText('No motion sensor answered').waitFor()
 
   assert.deepEqual(errors, [])
   console.log('smoke test passed')

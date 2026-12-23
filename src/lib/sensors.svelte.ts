@@ -1,18 +1,28 @@
-import { tiltFrom, type Tilt } from '@/lib/tilt'
+import { tiltFromAngles, tiltFromGravity, type Tilt } from '@/lib/tilt'
 
-/** SensorState is where the motion sensor is in its start-up. */
-export type SensorState = 'idle' | 'starting' | 'live' | 'denied' | 'unavailable'
+/** SensorState is how far the motion sensor has got. "waiting" is connected, with no reading yet. */
+export type SensorState = 'idle' | 'starting' | 'waiting' | 'live' | 'denied' | 'unavailable'
 
-/** Flip is one change of the screen's orientation. */
-export type Flip = Readonly<{ id: number; at: Date; type: string; angle: number }>
+/** Source is which sensor the readings come from. */
+export type Source = 'orientation' | 'accelerometer'
 
 type Permissioned = { requestPermission?: () => Promise<'granted' | 'denied'> }
-type ArtifactHost = {
-  use(name: 'permissions'): Promise<{ request(names: string[]): Promise<unknown> } | null>
+type AccelerometerLike = EventTarget & { x: number | null; y: number | null; z: number | null; start(): void; stop(): void }
+type HostWindow = Window & {
+  Accelerometer?: new (options: { frequency: number }) => AccelerometerLike
+  claude?: { use(name: 'permissions'): Promise<{ request(names: string[]): Promise<unknown> } | null> }
 }
 
+const host = window as HostWindow
+const FPS = 15
 const HISTORY = 82
-const SILENCE_MS = 2000
+const SILENCE_MS = 3000
+
+function askPermission() {
+  if (typeof DeviceOrientationEvent === 'undefined') return undefined
+  const event = DeviceOrientationEvent as unknown as Permissioned
+  return event.requestPermission?.bind(event)
+}
 
 function readScreen() {
   // Safari before 16.4 has no screen.orientation.
@@ -20,99 +30,123 @@ function readScreen() {
   return {
     type: orientation?.type ?? (innerWidth > innerHeight ? 'landscape-primary' : 'portrait-primary'),
     angle: orientation?.angle ?? 0,
-    width: innerWidth,
-    height: innerHeight,
   }
 }
 
-/** Sensors holds the live screen orientation and device tilt. */
+/** Sensors holds the live device tilt, and the screen's own orientation. */
 export class Sensors {
   screen = $state.raw(readScreen())
-  flips = $state.raw<readonly Flip[]>([])
-  flipCount = $state(0)
   sensor = $state<SensorState>('idle')
+  source = $state<Source>()
   tilt = $state.raw<Tilt>()
-  axes = $state.raw({ alpha: 0, beta: 0, gamma: 0 })
   rolls = $state.raw<readonly number[]>([])
 
-  #latest: DeviceOrientationEvent | undefined
+  #latest: Tilt | undefined
+  #accelerometer: AccelerometerLike | undefined
   #silence = 0
 
   /** watch starts listening and returns a function that stops. */
   watch(): () => void {
-    const update = () => this.#updateScreen()
+    const update = () => this.screen = readScreen()
     const orientation = screen.orientation as ScreenOrientation | undefined
     orientation?.addEventListener('change', update)
     addEventListener('resize', update)
-    // Sensors fire at up to 60 Hz; TOTEMui steps at 15 fps.
-    const clock = setInterval(() => this.#sample(), 1000 / 15)
+    const clock = setInterval(() => this.#sample(), 1000 / FPS)
+    // iOS and claude.ai must be asked from a tap. Everywhere else, just begin.
+    if (!askPermission() && !host.claude) void this.start()
     return () => {
       orientation?.removeEventListener('change', update)
       removeEventListener('resize', update)
-      removeEventListener('deviceorientation', this.#receive)
+      removeEventListener('deviceorientation', this.#onOrientation)
+      this.#stopFallback()
       clearInterval(clock)
       clearTimeout(this.#silence)
     }
   }
 
-  /** start asks for the motion sensor. Call it from a tap: iOS requires one. */
+  /** start connects to the sensor. Call it from a tap where permission is needed. */
   async start(): Promise<void> {
-    if (this.sensor === 'starting' || this.sensor === 'live') return
-    if (typeof DeviceOrientationEvent === 'undefined') {
-      this.sensor = 'unavailable'
-      return
-    }
+    if (this.sensor !== 'idle' && this.sensor !== 'denied' && this.sensor !== 'unavailable') return
     this.sensor = 'starting'
+    const ask = askPermission()
     try {
       // iOS needs this call made before anything else uses up the tap.
-      const answer = await (DeviceOrientationEvent as unknown as Permissioned).requestPermission?.()
-      if (answer === 'denied') {
-        this.sensor = 'denied'
-        return
-      }
+      if (await ask?.() === 'denied') throw new Error('denied')
     } catch {
       this.sensor = 'denied'
       return
     }
-    addEventListener('deviceorientation', this.#receive)
+    try {
+      await (await host.claude?.use('permissions'))?.request(['motion'])
+    } catch {
+      // The silence timer reports a refusal.
+    }
+    addEventListener('deviceorientation', this.#onOrientation)
+    // deviceorientation needs a gyroscope on most systems. Many laptops only have an accelerometer.
+    // iOS always has both, and reports gravity with the opposite sign.
+    if (!ask) this.#startAccelerometer()
     clearTimeout(this.#silence)
     this.#silence = window.setTimeout(() => {
       if (this.sensor === 'starting') this.sensor = 'unavailable'
     }, SILENCE_MS)
-    // Only present when the page is hosted as a claude.ai artifact.
-    const host = (window as { claude?: ArtifactHost }).claude
+  }
+
+  #startAccelerometer() {
+    this.#stopFallback()
+    const useMotionEvent = () => addEventListener('devicemotion', this.#onMotion)
+    if (!host.Accelerometer) return useMotionEvent()
     try {
-      await (await host?.use('permissions'))?.request(['motion'])
+      const accelerometer = new host.Accelerometer({ frequency: FPS })
+      accelerometer.addEventListener('activate', () => {
+        if (this.sensor !== 'live') this.sensor = 'waiting'
+      })
+      accelerometer.addEventListener('reading', () => {
+        this.#onGravity(accelerometer.x, accelerometer.y, accelerometer.z)
+      })
+      accelerometer.addEventListener('error', useMotionEvent)
+      accelerometer.start()
+      this.#accelerometer = accelerometer
     } catch {
-      // The silence timer reports a refusal.
+      // Thrown when the page is framed without access to the sensor.
+      useMotionEvent()
     }
   }
 
-  #receive = (event: DeviceOrientationEvent) => {
-    // Computers without a sensor send one event full of nulls.
-    if (event.beta === null || event.gamma === null) return
-    this.#latest = event
-    this.sensor = 'live'
+  #stopFallback() {
+    this.#accelerometer?.stop()
+    this.#accelerometer = undefined
+    removeEventListener('devicemotion', this.#onMotion)
   }
 
+  #onOrientation = ({ beta, gamma }: DeviceOrientationEvent) => {
+    // Computers without a gyroscope send one event full of nulls.
+    if (beta === null || gamma === null) return
+    if (this.source !== 'orientation') this.#stopFallback()
+    this.#receive('orientation', tiltFromAngles(beta, gamma))
+  }
+
+  #onMotion = ({ accelerationIncludingGravity: gravity }: DeviceMotionEvent) => {
+    if (gravity) this.#onGravity(gravity.x, gravity.y, gravity.z)
+  }
+
+  #onGravity(x: number | null, y: number | null, z: number | null) {
+    if (x === null || y === null || z === null) return
+    const tilt = tiltFromGravity(x, y, z)
+    if (tilt) this.#receive('accelerometer', tilt)
+  }
+
+  #receive(source: Source, tilt: Tilt) {
+    this.source = source
+    this.sensor = 'live'
+    this.#latest = tilt
+  }
+
+  /** Sensors can fire faster than TOTEMui steps, and go quiet when the device is still. */
   #sample() {
-    const event = this.#latest
-    if (!event) return
-    this.#latest = undefined
-    const { alpha, beta, gamma } = event
-    this.axes = { alpha: alpha ?? 0, beta: beta ?? 0, gamma: gamma ?? 0 }
-    this.tilt = tiltFrom(this.axes.beta, this.axes.gamma)
+    if (!this.#latest) return
+    this.tilt = this.#latest
     // Centre upright on zero so the trace doesn't jump between 0 and 360.
     const signed = this.tilt.roll > 180 ? this.tilt.roll - 360 : this.tilt.roll
     this.rolls = [...this.rolls, Math.round(signed)].slice(-HISTORY)
-  }
-
-  #updateScreen() {
-    const next = readScreen()
-    if (next.type !== this.screen.type || next.angle !== this.screen.angle) {
-      const flip = { id: ++this.flipCount, at: new Date(), type: next.type, angle: next.angle }
-      this.flips = [flip, ...this.flips].slice(0, 6)
-    }
-    this.screen = next
   }
 }
