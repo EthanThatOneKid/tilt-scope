@@ -13,8 +13,8 @@ await mkdir('screenshots', { recursive: true })
 const browser = await chromium.launch()
 const errors = []
 
-async function open(width, height) {
-  const page = await browser.newPage({ viewport: { width, height }, hasTouch: true })
+async function open(width, height, isMobile = true) {
+  const page = await browser.newPage({ viewport: { width, height }, isMobile, hasTouch: isMobile })
   page.setDefaultTimeout(10_000)
   page.on('pageerror', (error) => errors.push(String(error)))
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
@@ -22,11 +22,9 @@ async function open(width, height) {
   return page
 }
 
-async function turnScreen(page, width, height, type, angle) {
-  const session = await page.context().newCDPSession(page)
-  await session.send('Emulation.setDeviceMetricsOverride', {
-    width, height, deviceScaleFactor: 2, mobile: true, screenOrientation: { type, angle },
-  })
+// On a mobile page, Playwright turns the screen when the viewport's shape flips.
+async function turnScreen(page, width, height, angle) {
+  await page.setViewportSize({ width, height })
   await page.waitForFunction((want) => document.querySelector('.angle')?.textContent === want, `${angle}°`)
 }
 
@@ -44,7 +42,6 @@ async function assertFits(page) {
 
 try {
   const phone = await open(390, 844)
-  await turnScreen(phone, 390, 844, 'portraitPrimary', 0)
   await phone.screenshot({ path: 'screenshots/portrait-idle.png' })
 
   await phone.getByRole('button', { name: 'START SENSOR' }).click()
@@ -53,18 +50,18 @@ try {
   await assertFits(phone)
   await phone.screenshot({ path: 'screenshots/portrait-turned.png', fullPage: true })
 
-  await turnScreen(phone, 844, 390, 'landscapePrimary', 90)
+  await turnScreen(phone, 844, 390, 90)
   await tilt(phone, 0, -90)
   await phone.getByText('SCREEN FOLLOWS').waitFor()
   assert.equal(await phone.locator('.shape').textContent(), 'landscape')
   assert.match(await phone.locator('ol').innerText(), /landscape-primary\s+90°/)
   await assertFits(phone)
-  await phone.screenshot({ path: 'screenshots/landscape.png' })
+  await phone.screenshot({ path: 'screenshots/landscape.png', fullPage: true })
 
   const small = await open(320, 640)
   await assertFits(small)
 
-  const desktop = await open(1280, 800)
+  const desktop = await open(1280, 800, false)
   await desktop.getByRole('button', { name: 'START SENSOR' }).click()
   await desktop.getByText('No motion readings here').waitFor()
   await desktop.screenshot({ path: 'screenshots/desktop-no-sensor.png' })

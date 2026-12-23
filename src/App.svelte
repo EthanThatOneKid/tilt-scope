@@ -106,19 +106,26 @@
   .detail, .note, small { color: var(--tt-muted); }
   .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
   /* TOTEMui sizes panels to their content; here they fill the column. */
-  .panels :global([data-totem='Panel']) { display: grid; grid-template-columns: 0 minmax(0, 1fr) 0; }
+  .panels :global([data-totem='Panel']) { display: grid; grid-template: 0 1fr 0 / 0 minmax(0, 1fr) 0; align-items: stretch; }
   .panels :global([data-totem='Panel'] > [data-part='core']) { width: 100%; height: 100%; }
   .panels :global(.panel) { width: 100%; height: 100%; }
   .panels :global(.panel > [data-part='content']) { width: calc(100% - 4px); }
   .body { display: grid; gap: 12px; padding: 8px; font-size: 13px; line-height: 1.45; letter-spacing: 0; }
+  .body { align-content: start; }
+  .body :global([data-totem]) { justify-content: start; }
   .axis { display: grid; gap: 4px; }
   .body :global(button) { min-height: 44px; align-items: center; }
   ol { padding: 0; list-style: none; display: grid; gap: 4px; }
   li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; }
   li:first-child { color: var(--tt-green); }
 
+  /* Line the hero up with the two panel columns below it. */
+  @media (min-width: 648px) {
+    .hero { display: grid; grid-template-columns: 1fr 1fr; justify-content: stretch; gap: 16px; }
+  }
+
   /* A phone on its side is short: put the reading beside a smaller dial. */
   @media (max-height: 480px) {
-    .hero { --dial-zoom: 1.5; flex-wrap: nowrap; }
+    .hero { --dial-zoom: 1.5; }
   }
 </style>
