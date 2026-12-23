@@ -1,0 +1,9 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--tt-ink);
+  color: var(--tt-paper);
+  font: 16px/1.4 var(--tt-font);
+  -webkit-text-size-adjust: 100%;
+}
