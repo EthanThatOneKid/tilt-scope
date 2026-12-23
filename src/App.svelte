@@ -106,7 +106,7 @@
   .detail, .note, small { color: var(--tt-muted); }
   .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
   /* TOTEMui sizes panels to their content; here they fill the column. */
-  .panels :global([data-totem='Panel']) { display: grid; grid-template: 0 1fr 0 / 0 minmax(0, 1fr) 0; align-items: stretch; }
+  .panels :global([data-totem='Panel']) { display: grid; grid-template-rows: 0 1fr 0; grid-template-columns: 0 minmax(0, 1fr) 0; align-items: stretch; }
   .panels :global([data-totem='Panel'] > [data-part='core']) { width: 100%; height: 100%; }
   .panels :global(.panel) { width: 100%; height: 100%; }
   .panels :global(.panel > [data-part='content']) { width: calc(100% - 4px); }
