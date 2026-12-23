@@ -1,5 +1,7 @@
 # Tilt Scope
 
+Try it: <https://ethanthatonekid.github.io/tilt-scope/>
+
 Shows a device's screen orientation and tilt in real time, and logs each time
 the screen flips. Built with [TOTEMui](https://totem.iltim.as/), Svelte 5 and
 Vite. Owner: @EthanThatOneKid.
